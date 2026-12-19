@@ -139,6 +139,7 @@ namespace ScreenCurtain
         {
             if (closing) return;
             bool pass = PassThrough.IsOn;
+            foreach (var frame in frozenFrames) frame.SetPassThrough(pass);
             bool showMasks = Master && !selecting && Transfer == null && spotlights.Count == 0 && temporarySpotlights.Count == 0;
             foreach (Zone zone in Zones)
             {

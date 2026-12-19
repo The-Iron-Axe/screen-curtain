@@ -215,7 +215,7 @@ namespace ScreenCurtain
     {
         private readonly bool polygon;
         private readonly SelectionShape shape;
-        private readonly bool forceCircle;
+        private readonly bool forceCircle, freezing;
         private readonly Rectangle desktop;
         private readonly List<Point> points = new List<Point>();
         private readonly Font hintFont = new Font("Microsoft YaHei UI", 12f);
@@ -231,9 +231,10 @@ namespace ScreenCurtain
         internal Point PreviewCursor { get { return SnappedToStart ? points[0] : cursor; } }
 
         internal SelectionForm(bool isPolygon, Rectangle screenBounds) : this(isPolygon ? SelectionShape.Polygon : SelectionShape.Rectangle, screenBounds) { }
-        internal SelectionForm(SelectionShape selectedShape, Rectangle screenBounds, bool circle = false)
+        internal SelectionForm(SelectionShape selectedShape, Rectangle screenBounds, bool circle = false, bool freeze = false)
         {
             shape = selectedShape; polygon = shape == SelectionShape.Polygon;
+            freezing = freeze;
             forceCircle = circle && shape == SelectionShape.Ellipse;
             desktop = screenBounds;
             AutoScaleMode = AutoScaleMode.None;
@@ -411,6 +412,7 @@ namespace ScreenCurtain
                 monitor.Y - desktop.Y + 22, width, 78);
             using (Brush b = new SolidBrush(Color.FromArgb(20, 26, 33))) g.FillRectangle(b, hint);
             string title = polygon ? (SnappedToStart ? "已吸附到起点：单击闭合选区" : "多边形：单击添加顶点，靠近起点后单击闭合") : "矩形：按住鼠标左键，拖拽选择区域";
+            if (freezing) title = "冻结画面 · 拖动框选，松开后固定当前画面";
             if (shape == SelectionShape.Ellipse) title = forceCircle ? "圆形聚光灯：拖拽选择亮区大小" : "椭圆：拖拽选择区域，按住 Shift 画正圆";
             if (shape == SelectionShape.Triangle) title = "三角形：拖拽生成，完成后可编辑三个顶点";
             if (shape == SelectionShape.RoundedRectangle) title = "圆角矩形：拖拽选择区域，完成后可编辑圆角大小";

@@ -150,7 +150,11 @@ namespace ScreenCurtain
             Ui.Put(actionRow, masterButton, 0, 0); Ui.Put(actionRow, undoButton, 0, 1); Ui.Put(actionRow, clearButton, 0, 2); Ui.Put(body, actionRow, 1);
             state = Ui.Text("就绪", 14, 0x285487);
             state.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            Ui.Put(body, new Border { Background = Ui.Brush(0xebf2fc), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Child = state }, 2);
+            var statusRow = Ui.Columns(Ui.Star, Ui.Auto);
+            Ui.Put(statusRow, state, 0);
+            Ui.Put(statusRow, freezeButton, 0, 1);
+            Ui.Put(body, new Border { Background = Ui.Brush(0xebf2fc), CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 6, 8, 6), Child = statusRow }, 2);
             var optionRow = Ui.Columns(Ui.Star, Ui.Auto);
             var optionText = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             optionText.Children.Add(Ui.Text("鼠标穿透", 14)); optionText.Children.Add(Ui.Text("允许操作遮罩下方的窗口", 12, 0x657184));
@@ -203,6 +207,8 @@ namespace ScreenCurtain
             trayShapes.DropDownItems.Add("椭圆 / 圆形", null, (s, e) => BeginSelection(SelectionShape.Ellipse));
             trayShapes.DropDownItems.Add("三角形", null, (s, e) => BeginSelection(SelectionShape.Triangle));
             trayShapes.DropDownItems.Add("圆角矩形", null, (s, e) => BeginSelection(SelectionShape.RoundedRectangle)); trayMenu.Items.Add(trayShapes);
+            SetupFreezeControls();
+            trayMenu.Items.Add(new Forms.ToolStripSeparator());
             traySpotlight.Click += (s, e) => ToggleSpotlight(); trayMenu.Items.Add(traySpotlight);
             trayFollowSpotlight.Click += (s, e) => ToggleSpotlight(true); trayMenu.Items.Add(trayFollowSpotlight);
             trayCircleSpotlight.Click += (s, e) => ToggleSpotlight(false, true); trayMenu.Items.Add(trayCircleSpotlight);
@@ -214,7 +220,7 @@ namespace ScreenCurtain
             if (!Testing)
             {
                 LoadSettings();
-                Forms.Keys[] keys = { Forms.Keys.B, Forms.Keys.R, Forms.Keys.P, Forms.Keys.Q, Forms.Keys.Space };
+                Forms.Keys[] keys = { Forms.Keys.B, Forms.Keys.R, Forms.Keys.P, Forms.Keys.Q, Forms.Keys.Space, Forms.Keys.F, Forms.Keys.U };
                 var unavailable = new List<string>();
                 for (int i = 0; i < keys.Length; i++)
                     if (Native.RegisterHotKey(Handle, i + 1, 0x4003, (uint)keys[i])) hotkeys.Add(i + 1); else unavailable.Add("Ctrl+Alt+" + keys[i]);
@@ -268,7 +274,19 @@ namespace ScreenCurtain
             if (msg == Native.WM_HOTKEY)
             {
                 int key = w.ToInt32();
-                DispatcherQueue.TryEnqueue(() => { if (key == 1) ToggleMaster(); else if (key == 2) BeginSelection(false); else if (key == 3) BeginSelection(true); else if (key == 4) RequestExit(); else if (key == 5 && TemporarySpotlightWheel.ShortcutHeld()) BeginTemporarySpotlight(); });
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    switch (key)
+                    {
+                        case 1: ToggleMaster(); break;
+                        case 2: BeginSelection(false); break;
+                        case 3: BeginSelection(true); break;
+                        case 4: RequestExit(); break;
+                        case 5 when TemporarySpotlightWheel.ShortcutHeld(): BeginTemporarySpotlight(); break;
+                        case 6: BeginFreeze(); break;
+                        case 7: ReleaseLastFrame(); break;
+                    }
+                });
                 return IntPtr.Zero;
             }
             if (msg == 0x0024 && l != IntPtr.Zero)
@@ -285,7 +303,7 @@ namespace ScreenCurtain
         private static Expander CreateShortcuts(bool expanded)
         {
             var content = new StackPanel { Spacing = 7 };
-            foreach (string label in new[] { "Ctrl+Alt+B   打开 / 关闭已选遮罩", "Ctrl+Alt+Q   退出并移除遮罩", "Ctrl+Alt+R   矩形框选", "Ctrl+Alt+P   多边形框选", "按住 Ctrl+Alt+空格   临时聚光 · 滚轮调大小" })
+            foreach (string label in new[] { "Ctrl+Alt+B   打开 / 关闭已选遮罩", "Ctrl+Alt+Q   退出并移除遮罩", "Ctrl+Alt+R   矩形框选", "Ctrl+Alt+P   多边形框选", "Ctrl+Alt+F   框选冻结", "Ctrl+Alt+U   解除最近冻结", "按住 Ctrl+Alt+空格   临时聚光 · 滚轮调大小" })
                 content.Children.Add(Ui.Text(label, 12, 0x657184));
             return new Expander { Header = "快捷键", Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Bottom,
@@ -384,7 +402,7 @@ namespace ScreenCurtain
         internal bool MaintainOverlayOrder()
         {
             if (closing || !hasVisibleOverlays || selecting || Transfer != null || trayMenu.Visible || Masks.Values.Any(m => m.ContextMenuStrip.Visible)) return false;
-            var group = new List<IntPtr>(Zones.Count + temporarySpotlights.Count + spotlights.Count);
+            var group = new List<IntPtr>(Zones.Count + frozenFrames.Count + temporarySpotlights.Count + spotlights.Count);
             foreach (var spot in temporarySpotlights) if (spot.Visible) group.Add(spot.Handle);
             foreach (var spot in spotlights) if (spot.Visible) group.Add(spot.Handle);
             for (int i = Zones.Count - 1; i >= 0; --i)
@@ -392,13 +410,16 @@ namespace ScreenCurtain
                 var mask = Masks[Zones[i]];
                 if (mask.Visible) group.Add(mask.Handle);
             }
+            // Masks cover frozen pixels. Most recent snapshots cover earlier ones.
+            for (int i = frozenFrames.Count - 1; i >= 0; --i)
+                if (frozenFrames[i].Visible) group.Add(frozenFrames[i].Handle);
             return OverlayOrder.Ensure(group, Environment.ProcessId);
         }
         internal void BeginSelection(bool polygon) { BeginSelection(polygon ? SelectionShape.Polygon : SelectionShape.Rectangle); }
         private void UpdateState()
         {
             int visible = Masks.Values.Count(m => m.Visible);
-            bool active = visible > 0 || spotlights.Any(s => s.Visible) || temporarySpotlights.Any(s => s.Visible);
+            bool active = visible > 0 || frozenFrames.Count > 0 || spotlights.Any(s => s.Visible) || temporarySpotlights.Any(s => s.Visible);
             if (active != hasVisibleOverlays)
             {
                 hasVisibleOverlays = active;
@@ -415,14 +436,17 @@ namespace ScreenCurtain
             trayToggle.Text = masterLabel; trayToggle.Enabled = Zones.Count > 0;
             count.Text = "选区  " + Zones.Count;
             state.Text = warning.Length > 0 ? warning : spotlights.Count > 0 ? (spotlightFollow ? "鼠标跟随聚光灯已开启" : "固定聚光灯已开启") + " · 在更多形状或托盘菜单中关闭" : Zones.Count == 0 ? "就绪 · 点击矩形或多边形按钮开始。" : visible > 0 ? "遮罩已开启 · " + visible + " 个区域显示中" : "遮罩已隐藏 · 已保留 " + Zones.Count + " 个选区";
-            tray.Text = "屏幕遮罩 · " + visible + " / " + Zones.Count + " 个区域显示";
+            if (frozenFrames.Count > 0 && warning.Length == 0 && spotlights.Count == 0 && Zones.Count == 0)
+                state.Text = "画面已冻结 · Ctrl+Alt+U 解除最近一处";
+            tray.Text = "屏幕遮罩 · " + visible + " / " + Zones.Count + " 个区域显示" +
+                (frozenFrames.Count == 0 ? "" : $" · 冻结 {frozenFrames.Count} 处");
         }
         internal void Shutdown()
         {
             if (closing) return; closing = true;
             copiedStyle = null;
             keeper?.Stop(); resourceCleanup?.Stop(); orderWatcher?.Dispose(); Editor?.Hide(); BorderEditor?.Hide(); Transfer?.Hide(); RenameEditor?.Hide(); if (selection != null && !selection.IsDisposed) selection.Close();
-            EndTemporarySpotlight(); StopSpotlight(); FlushSettings(); foreach (MaskForm mask in Masks.Values) mask.Dispose(); Masks.Clear();
+            ReleaseAllFrames(); EndTemporarySpotlight(); StopSpotlight(); FlushSettings(); foreach (MaskForm mask in Masks.Values) mask.Dispose(); Masks.Clear();
             foreach (int id in hotkeys) Native.UnregisterHotKey(Handle, id); hotkeys.Clear();
             tray.Visible = false; tray.Dispose(); trayMenu.Dispose(); DesktopInterop.RemoveWindowSubclass(Handle, subclass, new UIntPtr(1));
         }

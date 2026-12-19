@@ -10,14 +10,14 @@ namespace ScreenCurtain
         {
             if (closing || selecting || HasSettingsDialog || temporarySpotlights.Count > 0) return;
             var cursor = Forms.Cursor.Position;
-            var opening = FollowingOpening(new System.Drawing.Size(temporaryDiameter, temporaryDiameter), cursor, true);
+            var opening = FollowingOpening(new System.Drawing.Size(temporaryDiameter, temporaryDiameter), cursor);
             try
             {
                 foreach (var screen in Forms.Screen.AllScreens)
                 {
                     var bounds = screen.Bounds;
                     if (Testing) bounds.Offset(Forms.SystemInformation.VirtualScreen.Width + 5000, Forms.SystemInformation.VirtualScreen.Height + 5000);
-                    temporarySpotlights.Add(new SpotlightForm(bounds, opening));
+                    temporarySpotlights.Add(new SpotlightForm(bounds, opening, true));
                 }
                 if (!Testing) temporaryWheel = new TemporarySpotlightWheel(delta => DispatcherQueue.TryEnqueue(() => ResizeTemporarySpotlight(delta)));
                 if (!Testing && !temporaryWheel.Available) { warning = "临时聚光的滚轮调整不可用。"; }
@@ -41,8 +41,8 @@ namespace ScreenCurtain
             var cursor = Forms.Cursor.Position;
             if (temporaryCursor.HasValue && temporaryCursor.Value == cursor) return;
             temporaryCursor = cursor;
-            var opening = FollowingOpening(new System.Drawing.Size(temporaryDiameter, temporaryDiameter), cursor, true);
-            foreach (var spotlight in temporarySpotlights) spotlight.UpdateOpening(opening);
+            var opening = FollowingOpening(new System.Drawing.Size(temporaryDiameter, temporaryDiameter), cursor);
+            foreach (var spotlight in temporarySpotlights) spotlight.UpdateOpening(opening, true);
         }
         internal void EndTemporarySpotlight()
         {
@@ -64,8 +64,8 @@ namespace ScreenCurtain
                     if (picker.ShowDialog() == Forms.DialogResult.OK && picker.Result != null && !closing)
                     {
                         StopSpotlight(); spotlightFollow = follow; spotlightCircle = circle; spotlightSize = picker.Result.Bounds.Size; spotlightCursor = null;
-                        var opening = follow ? FollowingOpening(spotlightSize, Forms.Cursor.Position, circle) : picker.Result;
-                        foreach (var screen in Forms.Screen.AllScreens) spotlights.Add(new SpotlightForm(screen.Bounds, opening));
+                        var opening = follow ? FollowingOpening(spotlightSize, Forms.Cursor.Position) : picker.Result.Bounds;
+                        foreach (var screen in Forms.Screen.AllScreens) spotlights.Add(new SpotlightForm(screen.Bounds, opening, circle));
                         if (follow) spotlightTimer.Start();
                     }
                 }
@@ -83,20 +83,17 @@ namespace ScreenCurtain
             foreach (var spotlight in spotlights) spotlight.Dispose(); spotlights.Clear();
             if (!closing) RefreshMasks();
         }
-        internal static Zone FollowingOpening(System.Drawing.Size size, System.Drawing.Point cursor, bool circle = false)
+        internal static System.Drawing.Rectangle FollowingOpening(System.Drawing.Size size, System.Drawing.Point cursor)
         {
-            var origin = new System.Drawing.Point(cursor.X - size.Width / 2, cursor.Y - size.Height / 2);
-            var zone = Geometry.RectangleZone(origin, new System.Drawing.Point(origin.X + size.Width - 1, origin.Y + size.Height - 1), System.Drawing.Point.Empty);
-            if (circle) zone.Curve = CurveShape.Ellipse;
-            return zone;
+            return new System.Drawing.Rectangle(cursor.X - size.Width / 2, cursor.Y - size.Height / 2, size.Width, size.Height);
         }
         private void UpdateFollowingSpotlight()
         {
             if (!spotlightFollow || selecting || Transfer != null || spotlights.Count == 0) return;
             var cursor = Forms.Cursor.Position;
             if (spotlightCursor.HasValue && spotlightCursor.Value == cursor) return;
-            spotlightCursor = cursor; var opening = FollowingOpening(spotlightSize, cursor, spotlightCircle);
-            foreach (var spotlight in spotlights) spotlight.UpdateOpening(opening);
+            spotlightCursor = cursor; var opening = FollowingOpening(spotlightSize, cursor);
+            foreach (var spotlight in spotlights) spotlight.UpdateOpening(opening, spotlightCircle);
         }
     }
 }

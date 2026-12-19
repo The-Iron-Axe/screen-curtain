@@ -91,7 +91,7 @@ internal static class Launcher
             using (var buffer = new MemoryStream()) { source.CopyTo(buffer); return buffer.ToArray(); }
         }
     }
-    private static string Hash(byte[] bytes) { using (var sha = SHA256.Create()) return Hex(sha.ComputeHash(bytes)); }
+    private static string Hash(byte[] bytes) { using (var sha = new SHA256Cng()) return Hex(sha.ComputeHash(bytes)); }
     private static string Hex(byte[] bytes) { return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant(); }
     private static string CheckedPath(string root, string relative)
     {
@@ -135,12 +135,25 @@ internal static class Launcher
         {
             string marker = System.IO.Path.Combine(directory, ".ready");
             if (!File.Exists(marker) || File.ReadAllText(marker) != PayloadDigest + "\n" + ManifestDigest) return false;
-            foreach (Entry entry in manifest.Entries)
+            // Reuse the Windows CNG provider and read buffer. Verify every byte even on warm starts.
+            byte[] buffer = new byte[128 * 1024];
+            byte[] empty = new byte[0];
+            using (var sha = new SHA256Cng())
             {
-                string path = CheckedPath(directory, entry.Path);
-                if (!File.Exists(path) || new FileInfo(path).Length != entry.Length) return false;
-                using (var sha = SHA256.Create()) using (var file = File.OpenRead(path))
-                    if (Hex(sha.ComputeHash(file)) != entry.Digest) return false;
+                foreach (Entry entry in manifest.Entries)
+                {
+                    string path = CheckedPath(directory, entry.Path);
+                    using (var file = File.OpenRead(path))
+                    {
+                        if (file.Length != entry.Length) return false;
+                        int read;
+                        while ((read = file.Read(buffer, 0, buffer.Length)) > 0)
+                            sha.TransformBlock(buffer, 0, read, buffer, 0);
+                        sha.TransformFinalBlock(empty, 0, 0);
+                        if (Hex(sha.Hash) != entry.Digest) return false;
+                        sha.Initialize();
+                    }
+                }
             }
             return true;
         }
@@ -178,7 +191,7 @@ internal static class Launcher
         try
         {
             CopyResource("ScreenCurtain.Payload", payload);
-            using (var sha = SHA256.Create()) using (var file = File.OpenRead(payload))
+            using (var sha = new SHA256Cng()) using (var file = File.OpenRead(payload))
                 if (Hex(sha.ComputeHash(file)) != PayloadDigest) throw new IOException("程序组件校验失败，请重新获取 EXE。");
 #if LZMS
             using (Stream input = new LzmsStream(payload)) ExtractFiles(input, stage, manifest);
@@ -244,7 +257,7 @@ internal static class Launcher
         foreach (Entry entry in manifest.Entries)
         {
             string target = CheckedPath(stage, entry.Path); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target));
-            using (var sha = SHA256.Create()) using (var output = File.Create(target))
+            using (var sha = new SHA256Cng()) using (var output = File.Create(target))
             {
                 long remaining = entry.Length;
                 while (remaining > 0)

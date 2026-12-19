@@ -34,6 +34,12 @@ https://github.com/user-attachments/assets/fd9bd409-a4e1-4b6d-8f1e-8fb9ed22a922
 
 测试需要可交互的 Windows 桌面。测试配置、截图和报告写入 `build/lab/`，测试窗口不读写日常选区。完整测试套件只编入 Test 构建，正式包保留启动和缓存验证入口。
 
+## 体积和启动性能
+
+Release 和 Test 使用相同的 .NET 8 部分裁剪配置，保留 WinUI 3、Windows Forms 以及系统文件对话框等功能需要的 COM 支持。新增通过反射读写的配置类型时，在 `src/IO/SettingsStore.cs` 中同步声明序列化需要的成员，并用实际发布包验证读写。排查裁剪问题时，可使用 `dotnet publish src/ScreenCurtain.WinUI.csproj -c Release -p:PublishTrimmed=false -o build/untrimmed` 做对照。
+
+单文件使用 XZ/LZMA2 压缩。首次启动时，启动器尝试用 Windows XPRESS16K 压缩组件缓存。设备不支持时保留普通文件。后续启动使用 Windows CNG 逐文件校验 SHA256，发现损坏后自动重建缓存。没有可见遮罩或聚光灯时，程序暂停窗口层级定时检查。
+
 ## 目录与维护
 
 | 目录 | 内容 |

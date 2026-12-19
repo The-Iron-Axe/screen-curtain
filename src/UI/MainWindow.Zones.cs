@@ -138,10 +138,13 @@ namespace ScreenCurtain
         internal void RefreshMasks()
         {
             if (closing) return;
+            bool pass = PassThrough.IsOn;
+            bool showMasks = Master && !selecting && Transfer == null && spotlights.Count == 0 && temporarySpotlights.Count == 0;
             foreach (Zone zone in Zones)
             {
-                Masks[zone].SetClickThrough(PassThrough.IsOn);
-                Masks[zone].SetMaskVisible(Master && zone.Enabled && !selecting && Transfer == null && spotlights.Count == 0 && temporarySpotlights.Count == 0);
+                var mask = Masks[zone];
+                mask.SetClickThrough(pass);
+                mask.SetMaskVisible(showMasks && zone.Enabled);
             }
             foreach (var spotlight in spotlights) { if (selecting || Transfer != null || temporarySpotlights.Count > 0) spotlight.Hide(); else if (!spotlight.Visible) spotlight.Show(); }
             foreach (var spotlight in temporarySpotlights) { if (!spotlight.Visible) spotlight.Show(); }

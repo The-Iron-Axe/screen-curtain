@@ -55,7 +55,14 @@ namespace ScreenCurtain
         internal static Rectangle Bounds(IList<Point> p)
         {
             if (p == null || p.Count == 0) return Rectangle.Empty;
-            int l = p.Min(q => q.X), t = p.Min(q => q.Y), r = p.Max(q => q.X), b = p.Max(q => q.Y);
+            Point first = p[0];
+            int l = first.X, t = first.Y, r = first.X, b = first.Y;
+            for (int i = 1; i < p.Count; i++)
+            {
+                Point point = p[i];
+                l = Math.Min(l, point.X); t = Math.Min(t, point.Y);
+                r = Math.Max(r, point.X); b = Math.Max(b, point.Y);
+            }
             return new Rectangle(l, t, r - l + 1, b - t + 1);
         }
         internal static Zone RectangleZone(Point a, Point b, Point origin)

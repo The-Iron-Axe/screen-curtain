@@ -82,7 +82,7 @@ namespace ScreenCurtain
         internal int ResourceCleanupCount { get; private set; }
         internal int CachedCardCount { get { return cardCache.Count; } }
         private readonly WindowOrderWatcher orderWatcher;
-        private bool orderQueued;
+        private bool orderQueued, hasVisibleOverlays;
         private readonly DesktopInterop.SubclassProc subclass;
         private readonly List<int> hotkeys = new List<int>();
         private Forms.Form selection;
@@ -224,13 +224,14 @@ namespace ScreenCurtain
             RebuildCards(); RefreshMasks();
             keeper = DispatcherQueue.CreateTimer(); keeper.Interval = TimeSpan.FromSeconds(1);
             keeper.Tick += (s, e) => MaintainOverlayOrder();
+            if (!Testing && hasVisibleOverlays) keeper.Start();
             spotlightTimer = DispatcherQueue.CreateTimer(); spotlightTimer.Interval = TimeSpan.FromMilliseconds(33);
             spotlightTimer.Tick += (s, e) => UpdateFollowingSpotlight();
             temporarySpotlightTimer = DispatcherQueue.CreateTimer(); temporarySpotlightTimer.Interval = TimeSpan.FromMilliseconds(33);
             temporarySpotlightTimer.Tick += (s, e) => { if (!TemporarySpotlightWheel.ShortcutHeld()) EndTemporarySpotlight(); else UpdateTemporarySpotlight(); };
             resourceCleanup = DispatcherQueue.CreateTimer(); resourceCleanup.Interval = TimeSpan.FromSeconds(2); resourceCleanup.IsRepeating = false;
             resourceCleanup.Tick += (s, e) => ReleaseIdleResources();
-            if (!Testing) { orderWatcher = new WindowOrderWatcher(QueueOverlayOrder); keeper.Start(); }
+            if (!Testing) orderWatcher = new WindowOrderWatcher(QueueOverlayOrder);
             Closed += (s, e) => { ControllerClosed = true; Shutdown(); Microsoft.UI.Xaml.Application.Current.Exit(); };
             var working = Forms.Screen.PrimaryScreen.WorkingArea;
             double scale = DesktopInterop.GetDpiForWindow(Handle) / 96.0;
@@ -376,23 +377,36 @@ namespace ScreenCurtain
         }
         private void QueueOverlayOrder()
         {
-            if (closing || orderQueued) return;
+            if (closing || !hasVisibleOverlays || orderQueued) return;
             orderQueued = true;
             DispatcherQueue.TryEnqueue(() => { orderQueued = false; MaintainOverlayOrder(); });
         }
         internal bool MaintainOverlayOrder()
         {
-            if (closing || selecting || Transfer != null || trayMenu.Visible || Masks.Values.Any(m => m.ContextMenuStrip.Visible)) return false;
-            var group = new List<IntPtr>();
-            group.AddRange(temporarySpotlights.Where(s => s.Visible).Select(s => s.Handle));
-            group.AddRange(spotlights.Where(s => s.Visible).Select(s => s.Handle));
-            group.AddRange(Zones.AsEnumerable().Reverse().Where(z => Masks[z].Visible).Select(z => Masks[z].Handle));
+            if (closing || !hasVisibleOverlays || selecting || Transfer != null || trayMenu.Visible || Masks.Values.Any(m => m.ContextMenuStrip.Visible)) return false;
+            var group = new List<IntPtr>(Zones.Count + temporarySpotlights.Count + spotlights.Count);
+            foreach (var spot in temporarySpotlights) if (spot.Visible) group.Add(spot.Handle);
+            foreach (var spot in spotlights) if (spot.Visible) group.Add(spot.Handle);
+            for (int i = Zones.Count - 1; i >= 0; --i)
+            {
+                var mask = Masks[Zones[i]];
+                if (mask.Visible) group.Add(mask.Handle);
+            }
             return OverlayOrder.Ensure(group, Environment.ProcessId);
         }
         internal void BeginSelection(bool polygon) { BeginSelection(polygon ? SelectionShape.Polygon : SelectionShape.Rectangle); }
         private void UpdateState()
         {
             int visible = Masks.Values.Count(m => m.Visible);
+            bool active = visible > 0 || spotlights.Any(s => s.Visible) || temporarySpotlights.Any(s => s.Visible);
+            if (active != hasVisibleOverlays)
+            {
+                hasVisibleOverlays = active;
+                if (!Testing && keeper != null)
+                {
+                    if (active) keeper.Start(); else keeper.Stop();
+                }
+            }
             string masterLabel = Master ? "关闭已选中的遮罩" : "打开已选中的遮罩";
             masterButton.Content = masterLabel;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(masterButton, masterLabel);

@@ -7,7 +7,7 @@
   "xz_dictionary_mib": 128,
   "group_files_by_extension": true,
   "excluded_extensions": [".pdb"],
-  "cache_compression": "LZX",
+  "cache_compression": "XPRESS16K",
   "decoder_version": "XZ Utils 5.6.4",
   "decoder_directory": "vendor/xz-5.6.4"
 }

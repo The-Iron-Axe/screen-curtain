@@ -11,7 +11,11 @@
     <WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>
-    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Use the same linker settings for regression and release builds.
+         Keep the desktop COM bridge (shell pickers, clipboard and controls). -->
+    <PublishTrimmed Condition="'$(Configuration)' == 'Release' Or '$(Configuration)' == 'Test'">true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

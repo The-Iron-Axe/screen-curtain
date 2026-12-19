@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Xml.Serialization;
@@ -12,6 +13,12 @@ namespace ScreenCurtain
         private bool writable;
         internal bool Recovered { get; private set; }
 
+        // XmlSerializer discovers the entire on-disk contract by reflection.
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Settings))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DefaultStyleSettings))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Zone))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(CurveShape))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(System.Drawing.Point))]
         internal SettingsStore(string path) => this.path = Path.GetFullPath(path);
 
         private static Settings Read(string file)

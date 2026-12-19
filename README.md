@@ -1,4 +1,4 @@
-# 屏幕帘幕 ScreenCurtain
+# 屏幕遮罩 ScreenCurtain
 
 Windows 屏幕遮罩工具，可通过矩形、多边形、圆形等选区遮挡屏幕的指定区域。
 
@@ -10,19 +10,41 @@ https://github.com/user-attachments/assets/fd9bd409-a4e1-4b6d-8f1e-8fb9ed22a922
 
 ## 使用
 
-从发布页面下载单文件 EXE 并运行。程序首次启动会在当前用户的本地应用数据目录解压运行组件，之后可复用缓存；选区和设置也保存在本地。无需单独安装 .NET 或 WinUI 运行库。当前发布构建为 Windows x64，尚未在全新 Windows 环境中完成兼容性验证。
+从 [GitHub Releases](https://github.com/The-Iron-Axe/screen-curtain/releases/latest) 下载单文件 EXE 并运行。程序首次启动会在当前用户的本地应用数据目录解压运行组件，之后复用缓存。无需单独安装 .NET 或 WinUI 运行库。当前发布构建为 Windows x64，尚未在全新 Windows 环境中完成兼容性验证。
+
+## 选区和设置
+
+配置保存在 `%LOCALAPPDATA%\ScreenCurtain\settings.xml`。当前源码在替换配置时保留上一份配置 `settings.xml.bak`。主文件无法读取时，程序会尝试加载备份。恢复后首次保存会将损坏的原文件另存为 `settings.xml.invalid-` 开头的文件。
+
+两份配置都无法读取时，程序会提示本次修改无法保存。退出程序后，先备份该目录，再用有效的配置文件恢复 `settings.xml`。
 
 ## 从源码构建
 
-需要 Windows x64、.NET 8 SDK、Python 3（包含标准库 `lzma`），以及 Windows 中的 .NET Framework 4 编译器。构建需能还原项目使用的 NuGet 依赖。
+构建需要 Windows x64、.NET 8 SDK、支持 lzma 的 Python 3.11 或更高版本，以及 Windows 的 .NET Framework 4 x64 编译器。首次构建需要还原 NuGet 依赖。在仓库根目录打开 PowerShell，按需运行下列命令。
 
-在仓库根目录运行：
+| 命令 | 用途 |
+| --- | --- |
+| `.\build.ps1` | 用 Release 配置编译并打包，输出 `build/ScreenCurtain-build.exe` 和构建信息 `build/build-info.json` |
+| `.\test.ps1 -Quick` | 使用 Test 配置检查功能、编号、配置恢复、资源和动态打包，跳过完整单文件压缩 |
+| `.\test.ps1` | 重新构建并运行全部检查，包括单文件的首次启动、缓存复用、并发和解压中断恢复 |
+| `.\release.ps1` | 构建、校验、测试、备份旧程序和配置，在 `outputs/candidates/` 下生成按版本和校验值区分的 EXE 与 SHA256 文件 |
+| `.\release.ps1 -UseExistingBuild` | 复用刚生成的单文件，检查版本、校验值和构建输入时间，再跑完整测试并准备候选版 |
 
-```powershell
-python work/build_extreme.py
-```
+发布脚本只准备本地文件，保留 `outputs/屏幕遮罩.exe`。版本号由 `src/ScreenCurtain.WinUI.csproj` 的 `Version` 属性统一提供。日常修改无需逐次升版。准备正式发布时按修复、兼容性功能和重大变更分别调整补丁号、次版本号或主版本号。
 
-脚本会发布自包含组件并打包，生成 `work/ScreenCurtain-build.exe`。首次构建会还原依赖；不必手动维护发布组件清单。打包配置位于 `work/compression-profile.json`，依赖的 XZ 解码组件及许可证位于 `work/CompressionVendor/xz-5.6.4`。
+测试需要可交互的 Windows 桌面。测试配置、截图和报告写入 `build/lab/`，测试窗口不读写日常选区。完整测试套件只编入 Test 构建，正式包保留启动和缓存验证入口。
 
-重新比较压缩方案可运行 `python work/package_extreme.py --benchmark`，该操作耗时并使用较多临时磁盘空间。
+## 目录与维护
 
+| 目录 | 内容 |
+| --- | --- |
+| `src/UI` | 主面板、选区卡片、编辑和导入导出窗口 |
+| `src/Core`、`src/Spotlight` | 遮罩、形状计算、样式和聚光灯 |
+| `src/IO`、`src/Interop` | 配置、坐标格式、Windows 窗口与系统交互 |
+| `src/Assets` | 图标。单文件启动器与应用共用此图标和 `src/app.manifest` |
+| `tests` | 功能、资源和启动器回归测试 |
+| `tools/build`、`tools/launcher` | 构建、压缩配置与启动器模板 |
+| `tools/benchmark`、`vendor` | 压缩基准工具、解压组件和许可证 |
+| `build`、`outputs`、`archive` | 本地生成文件、交付文件和备份，均由 Git 忽略 |
+
+压缩参数在 `tools/build/compression-profile.json` 中。打包脚本会自动收集发布目录中的组件。更新依赖后，可用 `python tools/benchmark/benchmark_suite.py --smoke` 检查工具链。用 `python tools/build/package_extreme.py --benchmark` 比较实际构建的压缩方案，完整测试需要较多时间和临时空间。

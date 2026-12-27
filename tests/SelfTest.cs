@@ -68,7 +68,8 @@ namespace ScreenCurtain
                 BorderTests.RunDrawing(check, Path.GetDirectoryName(reportPath));
                 ShapeTests.CheckGeometry(check, Path.GetDirectoryName(reportPath));
                 await OverlayStabilityTests.RunAsync(check);
-                await window.CheckFreezeAsync(check);
+                SmartSnapTests.Run(check);
+                await window.CheckFreezeAsync(check, Path.GetDirectoryName(reportPath));
                 var desktop = System.Windows.Forms.SystemInformation.VirtualScreen;
                 var outside = new System.Drawing.Point(desktop.Right + 800, desktop.Bottom + 800);
                 ZoneIdentityTests.CheckNumbering(window, outside, check);

@@ -403,6 +403,8 @@ namespace ScreenCurtain
         {
             if (closing || !hasVisibleOverlays || selecting || Transfer != null || trayMenu.Visible || Masks.Values.Any(m => m.ContextMenuStrip.Visible)) return false;
             var group = new List<IntPtr>(Zones.Count + frozenFrames.Count + temporarySpotlights.Count + spotlights.Count);
+            foreach (var frame in frozenFrames)
+                if (frame.Toolbar is { Visible: true } toolbar) group.Add(toolbar.Handle);
             foreach (var spot in temporarySpotlights) if (spot.Visible) group.Add(spot.Handle);
             foreach (var spot in spotlights) if (spot.Visible) group.Add(spot.Handle);
             for (int i = Zones.Count - 1; i >= 0; --i)

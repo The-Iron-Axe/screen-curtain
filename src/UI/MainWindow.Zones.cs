@@ -13,11 +13,13 @@ namespace ScreenCurtain
         internal void BeginSelection(SelectionShape shape)
         {
             if (closing || selecting || HasSettingsDialog) return;
+            FinishAnnotations();
             selecting = true; AppWindow.Hide(); RefreshMasks();
             SynchronizationContext previousContext = SynchronizationContext.Current;
             try
             {
-                using (var picker = new SelectionForm(shape, Forms.SystemInformation.VirtualScreen))
+                var screen = Forms.SystemInformation.VirtualScreen;
+                using (var picker = new SelectionForm(shape, screen, snap: SmartSnap.Capture(screen, Zones)))
                 {
                     selection = picker;
                     if (picker.ShowDialog() == Forms.DialogResult.OK && picker.Result != null && !closing)
@@ -38,13 +40,14 @@ namespace ScreenCurtain
         internal void BeginGeometryEdit(Zone zone)
         {
             if (closing || selecting || HasSettingsDialog || !Zones.Contains(zone)) return;
+            FinishAnnotations();
             selecting = true; AppWindow.Hide(); RefreshMasks();
             SynchronizationContext previousContext = SynchronizationContext.Current;
             try
             {
                 var screen = Forms.SystemInformation.VirtualScreen;
                 var editBounds = Testing ? new System.Drawing.Rectangle(screen.Right + 500, screen.Bottom + 500, screen.Width, screen.Height) : screen;
-                using (var editor = new ZoneEditForm(zone, editBounds))
+                using (var editor = new ZoneEditForm(zone, editBounds, SmartSnap.Capture(editBounds, Zones, zone)))
                 {
                     selection = editor;
                     if (editor.ShowDialog() == Forms.DialogResult.OK && editor.Result != null && !closing)

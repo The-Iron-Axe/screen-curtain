@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace ScreenCurtain
 {
     // Owns a single, opaque bitmap. No screen polling or backing file.
-    internal sealed class FrozenFrameForm : Form
+    internal sealed partial class FrozenFrameForm : Form
     {
         private readonly Bitmap pixels;
         private readonly Rectangle area;
@@ -73,7 +73,7 @@ namespace ScreenCurtain
             {
                 var p = base.CreateParams;
                 p.ExStyle |= (int)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_LAYERED);
-                if (passThrough) p.ExStyle |= (int)Native.WS_EX_TRANSPARENT;
+                if (passThrough && Toolbar == null) p.ExStyle |= (int)Native.WS_EX_TRANSPARENT;
                 return p;
             }
         }
@@ -91,7 +91,7 @@ namespace ScreenCurtain
             if (!IsHandleCreated) return;
             long current = Native.GetStyle(Handle);
             long next = current | Native.WS_EX_LAYERED | Native.WS_EX_NOACTIVATE;
-            next = pass ? next | Native.WS_EX_TRANSPARENT : next & ~Native.WS_EX_TRANSPARENT;
+            next = pass && Toolbar == null ? next | Native.WS_EX_TRANSPARENT : next & ~Native.WS_EX_TRANSPARENT;
             if (next != current)
             {
                 Native.SetStyle(Handle, next);
@@ -99,10 +99,20 @@ namespace ScreenCurtain
             }
         }
 
-        protected override void OnPaint(PaintEventArgs e) => e.Graphics.DrawImageUnscaled(pixels, 0, 0);
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.DrawImageUnscaled(pixels, 0, 0);
+            DrawAnnotations(e.Graphics);
+        }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (Toolbar != null)
+            {
+                if (e.Button == MouseButtons.Left) FinishStroke(e.Location);
+                if (e.Button == MouseButtons.Right) Toolbar.Close();
+                return;
+            }
             if (!passThrough && e.Button == MouseButtons.Right) ReleaseRequested?.Invoke(this);
         }
         protected override void WndProc(ref Message m)
@@ -113,7 +123,13 @@ namespace ScreenCurtain
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { ReleaseRequested = null; pixels?.Dispose(); }
+            if (disposing)
+            {
+                ReleaseRequested = AnnotationRequested = null;
+                Toolbar?.Close();
+                strokes.Clear();
+                pixels?.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

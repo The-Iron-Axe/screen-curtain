@@ -10,6 +10,8 @@ namespace ScreenCurtain
     internal sealed class ZoneEditForm : Form
     {
         private readonly Zone original;
+        private readonly SmartSnap snap;
+        private Point lastDrag;
         private readonly Rectangle desktop;
         private readonly List<Point> points;
         private readonly Font titleFont = new Font("Microsoft YaHei UI", 12f);
@@ -40,8 +42,9 @@ namespace ScreenCurtain
             }
         }
 
-        internal ZoneEditForm(Zone zone, Rectangle screenBounds)
+        internal ZoneEditForm(Zone zone, Rectangle screenBounds, SmartSnap snap = null)
         {
+            this.snap = snap;
             original = zone;
             desktop = screenBounds;
             points = zone.Points.Select(p => new Point(p.X - desktop.X, p.Y - desktop.Y)).ToList();
@@ -104,6 +107,13 @@ namespace ScreenCurtain
             int minY = start.Min(p => p.Y), maxY = start.Max(p => p.Y);
             dx = Math.Clamp(dx, Math.Min(0, -minX), Math.Max(0, ClientSize.Width - 1 - maxX));
             dy = Math.Clamp(dy, Math.Min(0, -minY), Math.Max(0, ClientSize.Height - 1 - maxY));
+            if (moving && snap != null)
+            {
+                var origin = new Point(minX + dx, minY + dy);
+                var aligned = snap.Snap(origin, new Size(maxX - minX + 1, maxY - minY + 1),
+                    (ModifierKeys & Keys.Alt) != 0, true);
+                dx = aligned.X - minX; dy = aligned.Y - minY;
+            }
             for (int i = 0; i < points.Count; i++) points[i] = new Point(start[i].X + dx, start[i].Y + dy);
             error = ""; Invalidate();
         }
@@ -112,6 +122,7 @@ namespace ScreenCurtain
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Right) { CancelEdit(); return; }
             if (e.Button != MouseButtons.Left) return;
+            lastDrag = e.Location;
             int hit = HitVertex(e.Location);
             // Handles have priority even when a vertex overlaps the floating toolbar.
             if (hit >= 0)
@@ -134,10 +145,12 @@ namespace ScreenCurtain
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            lastDrag = e.Location;
             if (moving) Translate(beforeDrag, e.X - moveStart.X, e.Y - moveStart.Y);
             else if (dragging >= 0)
             {
                 Point p = Clamp(new Point(e.X - dragOffset.X, e.Y - dragOffset.Y));
+                if (snap != null) p = snap.Vertex(p, (ModifierKeys & Keys.Alt) != 0, original.Polygon ? null : opposite);
                 points[dragging] = p;
                 if (!original.Polygon)
                 {
@@ -172,6 +185,7 @@ namespace ScreenCurtain
         }
         private void EndDrag()
         {
+            snap?.Clear();
             dragging = -1; moving = false; Capture = false;
             if (!Geometry.Valid(Draft))
             {
@@ -199,6 +213,14 @@ namespace ScreenCurtain
             dragging = -1; moving = false; Capture = false;
             Result = null; DialogResult = DialogResult.Cancel; Close();
         }
+        private void RefreshModifiers(KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Menu) return;
+            if (IsDragging) OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, lastDrag.X, lastDrag.Y, 0));
+            e.Handled = true;
+        }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); RefreshModifiers(e); }
+        protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); RefreshModifiers(e); }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == Keys.Enter) { ConfirmEdit(); return true; }
@@ -252,12 +274,13 @@ namespace ScreenCurtain
                 using (var path = ShapeGeometry.Path(preview, Point.Empty)) { g.FillPath(fill, path); g.DrawPath(line, path); }
             }
             MaskBorderRenderer.Draw(g, preview, Point.Empty, BorderSettings.FromZone(original));
+            snap?.Draw(g, textFont);
             using (var background = new SolidBrush(Color.FromArgb(24, 32, 44))) g.FillRectangle(background, toolbar);
             int inset = (int)(18 * toolbarScale);
             TextRenderer.DrawText(g, "编辑区域 " + original.Number + " · " + (original.Polygon ? "拖动顶点调整形状" : "拖动角点调整" + ShapeGeometry.Label(original)), titleFont,
                 new Rectangle(toolbar.X + inset, toolbar.Y + (int)(9 * toolbarScale), toolbar.Width - inset * 2, (int)(28 * toolbarScale)), Color.White,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, error.Length > 0 ? error : "拖动内部移动 · 方向键微调 · Enter 保存 · Esc 取消", textFont,
+            TextRenderer.DrawText(g, error.Length > 0 ? error : "拖动内部移动 · 按住 Alt 关闭吸附 · 方向键微调 · Enter 保存 · Esc 取消", textFont,
                 new Rectangle(toolbar.X + inset, toolbar.Y + (int)(40 * toolbarScale), toolbar.Width - inset * 2, (int)(24 * toolbarScale)),
                 error.Length > 0 ? Color.FromArgb(255, 207, 105) : Color.FromArgb(193, 210, 228),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

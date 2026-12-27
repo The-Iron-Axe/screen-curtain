@@ -15,6 +15,28 @@ namespace ScreenCurtain
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out Native.RECT value, int size);
+
+        // Take one snapshot in Z order before the selector covers the desktop.
+        internal static IEnumerable<Rectangle> WindowTargets(Rectangle desktop)
+        {
+            var visited = new HashSet<IntPtr>();
+            using var uncovered = new Region(desktop);
+            for (IntPtr h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && visited.Add(h); h = GetWindow(h, 2))
+            {
+                if (!IsWindowVisible(h) || IsIconic(h)) continue;
+                GetWindowThreadProcessId(h, out uint pid);
+                if (pid == Environment.ProcessId || (Native.GetStyle(h) & Native.WS_EX_TRANSPARENT) != 0) continue;
+                if (DwmGetWindowAttribute(h, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
+                // Extended frame bounds exclude invisible resizing margins.
+                if (DwmGetWindowAttribute(h, 9, out Native.RECT r, Marshal.SizeOf<Native.RECT>()) != 0 &&
+                    !Native.GetWindowRect(h, out r)) continue;
+                var bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                if (bounds.Width < 16 || bounds.Height < 16 || !uncovered.IsVisible(bounds)) continue;
+                yield return bounds;
+                uncovered.Exclude(bounds);
+            }
+        }
         [DllImport("user32.dll")] private static extern IntPtr BeginDeferWindowPos(int count);
         [DllImport("user32.dll")] private static extern IntPtr DeferWindowPos(IntPtr batch, IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
         [DllImport("user32.dll")] private static extern bool EndDeferWindowPos(IntPtr batch);

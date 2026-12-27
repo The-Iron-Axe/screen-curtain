@@ -54,6 +54,7 @@ namespace ScreenCurtain
         {
             if (closing || selecting || HasSettingsDialog) return;
             if (spotlights.Count > 0 && spotlightFollow == follow && spotlightCircle == circle) { StopSpotlight(); return; }
+            FinishAnnotations();
             selecting = true; AppWindow.Hide(); RefreshMasks();
             SynchronizationContext previous = SynchronizationContext.Current;
             try

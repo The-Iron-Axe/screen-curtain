@@ -216,6 +216,8 @@ namespace ScreenCurtain
         private readonly bool polygon;
         private readonly SelectionShape shape;
         private readonly bool forceCircle, freezing;
+        private readonly SmartSnap snap;
+        private Point rawCursor;
         private readonly Rectangle desktop;
         private readonly List<Point> points = new List<Point>();
         private readonly Font hintFont = new Font("Microsoft YaHei UI", 12f);
@@ -231,8 +233,9 @@ namespace ScreenCurtain
         internal Point PreviewCursor { get { return SnappedToStart ? points[0] : cursor; } }
 
         internal SelectionForm(bool isPolygon, Rectangle screenBounds) : this(isPolygon ? SelectionShape.Polygon : SelectionShape.Rectangle, screenBounds) { }
-        internal SelectionForm(SelectionShape selectedShape, Rectangle screenBounds, bool circle = false, bool freeze = false)
+        internal SelectionForm(SelectionShape selectedShape, Rectangle screenBounds, bool circle = false, bool freeze = false, SmartSnap snap = null)
         {
+            this.snap = snap;
             shape = selectedShape; polygon = shape == SelectionShape.Polygon;
             freezing = freeze;
             forceCircle = circle && shape == SelectionShape.Ellipse;
@@ -266,7 +269,7 @@ namespace ScreenCurtain
             if (e.Button == MouseButtons.Right) { Cancel(); return; }
             if (e.Button != MouseButtons.Left) return;
             error = "";
-            cursor = ClampCursor(e.Location);
+            UpdateCursor(e.Location);
             if (preciseTemplate != null)
             {
                 var placed = PreciseShape.Place(preciseTemplate, PreciseLocation());
@@ -288,9 +291,27 @@ namespace ScreenCurtain
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            cursor = ClampCursor(e.Location);
-            UpdateSnap();
+            UpdateCursor(e.Location);
             Invalidate();
+        }
+        private void UpdateCursor(Point location)
+        {
+            rawCursor = cursor = ClampCursor(location);
+            UpdateSnap();
+            if (snap == null) return;
+            bool bypass = (ModifierKeys & Keys.Alt) != 0;
+            if (SnappedToStart) { snap.Clear(); return; }
+            if (preciseTemplate != null)
+                cursor = snap.Snap(PreciseLocation(), preciseTemplate.Bounds.Size, bypass, true);
+            else
+            {
+                cursor = snap.Vertex(cursor, bypass, start);
+                if (start is Point a && shape == SelectionShape.Ellipse && (ModifierKeys & Keys.Shift) != 0)
+                {
+                    int size = Math.Min(Math.Abs(cursor.X - a.X), Math.Abs(cursor.Y - a.Y));
+                    snap.Constrain(new Point(a.X + Math.Sign(cursor.X - a.X) * size, a.Y + Math.Sign(cursor.Y - a.Y) * size));
+                }
+            }
         }
         private Point ClampCursor(Point point)
         {
@@ -311,15 +332,16 @@ namespace ScreenCurtain
                 if (points.Count > 0)
                     StartSnapRadius = Native.PixelsAt(new Point(points[0].X + desktop.X, points[0].Y + desktop.Y), 12, DeviceDpi);
             }
-            long dx = points.Count > 0 ? (long)cursor.X - points[0].X : 0;
-            long dy = points.Count > 0 ? (long)cursor.Y - points[0].Y : 0;
-            SnappedToStart = polygonCanClose && dx * dx + dy * dy <= (long)StartSnapRadius * StartSnapRadius;
+            long dx = points.Count > 0 ? (long)rawCursor.X - points[0].X : 0;
+            long dy = points.Count > 0 ? (long)rawCursor.Y - points[0].Y : 0;
+            SnappedToStart = (ModifierKeys & Keys.Alt) == 0 && polygonCanClose && dx * dx + dy * dy <= (long)StartSnapRadius * StartSnapRadius;
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             if (polygon || !start.HasValue || e.Button != MouseButtons.Left) return;
-            Point end = new Point(Math.Max(0, Math.Min(ClientSize.Width - 1, e.X)), Math.Max(0, Math.Min(ClientSize.Height - 1, e.Y)));
+            UpdateCursor(e.Location);
+            Point end = cursor;
             Zone z = ShapeGeometry.FromDrag(shape, start.Value, end, desktop.Location, forceCircle || (ModifierKeys & Keys.Shift) != 0);
             Capture = false;
             start = null;
@@ -333,7 +355,7 @@ namespace ScreenCurtain
             {
                 var selected = PreciseShape.ShowDialog(this, shape, ClientSize);
                 if (selected != null) { preciseTemplate = selected; error = ""; }
-                Activate(); Focus(); Invalidate(); return true;
+                Activate(); Focus(); UpdateCursor(rawCursor); Invalidate(); return true;
             }
             if (polygon && keyData == Keys.Enter) { FinishPolygon(); return true; }
             if (polygon && keyData == Keys.Back)
@@ -346,8 +368,13 @@ namespace ScreenCurtain
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }
-        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.ShiftKey) Invalidate(); }
-        protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); if (e.KeyCode == Keys.ShiftKey) Invalidate(); }
+        private void RefreshModifiers(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.ShiftKey or Keys.Menu) { UpdateCursor(rawCursor); Invalidate(); }
+            if (e.KeyCode == Keys.Menu) e.Handled = true;
+        }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); RefreshModifiers(e); }
+        protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); RefreshModifiers(e); }
         private void FinishPolygon()
         {
             Zone z = new Zone { Polygon = true, Points = points.Select(p => new Point(p.X + desktop.X, p.Y + desktop.Y)).ToList() };
@@ -406,20 +433,24 @@ namespace ScreenCurtain
                     using (var path = ShapeGeometry.Path(preview, Point.Empty)) { g.FillPath(fill, path); g.DrawPath(line, path); }
                 }
             }
+            snap?.Draw(g, smallFont);
             Rectangle monitor = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
-            int width = Math.Min(720, monitor.Width - 40);
+            float scale = Native.PixelsAt(System.Windows.Forms.Cursor.Position, 96, DeviceDpi) / 96f;
+            int Px(int n) => (int)Math.Round(n * scale);
+            int width = Math.Min(Px(720), monitor.Width - 40);
             Rectangle hint = new Rectangle(monitor.X - desktop.X + (monitor.Width - width) / 2,
-                monitor.Y - desktop.Y + 22, width, 78);
+                monitor.Y - desktop.Y + 22, width, Px(78));
             using (Brush b = new SolidBrush(Color.FromArgb(20, 26, 33))) g.FillRectangle(b, hint);
             string title = polygon ? (SnappedToStart ? "已吸附到起点：单击闭合选区" : "多边形：单击添加顶点，靠近起点后单击闭合") : "矩形：按住鼠标左键，拖拽选择区域";
             if (freezing) title = "冻结画面 · 拖动框选，松开后固定当前画面";
             if (shape == SelectionShape.Ellipse) title = forceCircle ? "圆形聚光灯：拖拽选择亮区大小" : "椭圆：拖拽选择区域，按住 Shift 画正圆";
             if (shape == SelectionShape.Triangle) title = "三角形：拖拽生成，完成后可编辑三个顶点";
             if (shape == SelectionShape.RoundedRectangle) title = "圆角矩形：拖拽选择区域，完成后可编辑圆角大小";
-            TextRenderer.DrawText(g, title, hintFont, new Rectangle(hint.X + 18, hint.Y + 12, hint.Width - 36, 28), Color.White);
+            TextRenderer.DrawText(g, title, hintFont, new Rectangle(hint.X + 18, hint.Y + Px(12), hint.Width - 36, Px(28)), Color.White);
             string detail = error.Length > 0 ? error : (polygon ? "Enter / 双击完成 · Backspace 撤销 · Esc / 右键取消" :
                 preciseTemplate != null ? "移动鼠标预览 · 单击放置 · S 修改尺寸 · Esc 取消" : "拖拽框选 · S 输入精确尺寸 · Esc / 右键取消");
-            TextRenderer.DrawText(g, detail, smallFont, new Rectangle(hint.X + 18, hint.Y + 44, hint.Width - 36, 24),
+            if (snap != null && error.Length == 0) detail += " · 按住 Alt 关闭吸附";
+            TextRenderer.DrawText(g, detail, smallFont, new Rectangle(hint.X + 18, hint.Y + Px(44), hint.Width - 36, Px(24)),
                 error.Length > 0 ? Color.FromArgb(255, 207, 105) : Color.FromArgb(186, 213, 210));
         }
         protected override void Dispose(bool disposing)

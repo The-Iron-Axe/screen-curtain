@@ -15,6 +15,8 @@ namespace ScreenCurtain
         private readonly DropDownButton freezeButton = new() { Name = "FreezeMenu", VerticalAlignment = VerticalAlignment.Center };
         private readonly MenuFlyoutItem releaseLast = new() { Text = "解除最近冻结    Ctrl+Alt+U" };
         private readonly MenuFlyoutItem releaseAll = new() { Text = "解除全部冻结" };
+        private readonly MenuFlyoutItem annotateLast = new() { Text = "标注最近冻结" };
+        private readonly Forms.ToolStripMenuItem trayAnnotateLast = new("标注最近冻结");
         private readonly Forms.ToolStripMenuItem trayReleaseLast = new("解除最近冻结    Ctrl+Alt+U");
         private readonly Forms.ToolStripMenuItem trayReleaseAll = new("解除全部冻结");
 
@@ -23,16 +25,20 @@ namespace ScreenCurtain
             var menu = new MenuFlyout();
             var start = new MenuFlyoutItem { Text = "框选冻结    Ctrl+Alt+F" };
             start.Click += (s, e) => DispatcherQueue.TryEnqueue(BeginFreeze);
+            annotateLast.Click += (s, e) => DispatcherQueue.TryEnqueue(AnnotateLast);
             releaseLast.Click += (s, e) => ReleaseLastFrame();
             releaseAll.Click += (s, e) => ReleaseAllFrames();
             menu.Items.Add(start);
+            menu.Items.Add(annotateLast);
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(releaseLast);
             menu.Items.Add(releaseAll);
             freezeButton.Flyout = menu;
-            ToolTipService.SetToolTip(freezeButton, "将选中画面固定在原处，后台应用继续运行。关闭穿透时，可右键解除单块冻结。");
+            ToolTipService.SetToolTip(freezeButton, "关闭鼠标穿透时，双击冻结画面开始标注，右键解除冻结。");
             trayMenu.Items.Add(new Forms.ToolStripSeparator());
             trayMenu.Items.Add("框选冻结    Ctrl+Alt+F", null, (s, e) => DispatcherQueue.TryEnqueue(BeginFreeze));
+            trayAnnotateLast.Click += (s, e) => DispatcherQueue.TryEnqueue(AnnotateLast);
+            trayMenu.Items.Add(trayAnnotateLast);
             trayReleaseLast.Click += (s, e) => ReleaseLastFrame();
             trayReleaseAll.Click += (s, e) => ReleaseAllFrames();
             trayMenu.Items.Add(trayReleaseLast);
@@ -44,7 +50,27 @@ namespace ScreenCurtain
         {
             int n = frozenFrames.Count;
             freezeButton.Content = n == 0 ? "冻结画面" : $"已冻结 {n} 处";
+            annotateLast.IsEnabled = trayAnnotateLast.Enabled = n > 0;
             releaseLast.IsEnabled = releaseAll.IsEnabled = trayReleaseLast.Enabled = trayReleaseAll.Enabled = n > 0;
+        }
+
+        private void AnnotateLast()
+        {
+            if (frozenFrames.Count > 0) AnnotateFrame(frozenFrames[^1]);
+        }
+
+        private void AnnotateFrame(FrozenFrameForm frame)
+        {
+            if (closing || selecting || HasSettingsDialog || !frozenFrames.Contains(frame)) return;
+            foreach (var other in frozenFrames)
+                if (other != frame) other.Toolbar?.Close();
+            frame.BeginAnnotation();
+            MaintainOverlayOrder();
+        }
+
+        private void FinishAnnotations()
+        {
+            foreach (var frame in frozenFrames) frame.Toolbar?.Close();
         }
 
         private void BeginFreeze() => SelectFrame(FrozenFrameForm.Snapshot);
@@ -52,6 +78,7 @@ namespace ScreenCurtain
         private void SelectFrame(Func<Drawing.Rectangle, Drawing.Bitmap> snapshot)
         {
             if (closing || selecting || HasSettingsDialog || temporarySpotlights.Count != 0) return;
+            FinishAnnotations();
             bool restore = AppWindow.IsVisible && (AppWindow.Presenter is not OverlappedPresenter presenter ||
                 presenter.State != OverlappedPresenterState.Minimized);
             var previous = SynchronizationContext.Current;
@@ -95,6 +122,7 @@ namespace ScreenCurtain
             {
                 frame = new FrozenFrameForm(location, pixels, PassThrough.IsOn);
                 frame.ReleaseRequested += ReleaseFrame;
+                frame.AnnotationRequested += AnnotateFrame;
                 frame.Show();
                 frame.SetPassThrough(PassThrough.IsOn);
                 frozenFrames.Add(frame);

@@ -58,7 +58,9 @@ https://github.com/user-attachments/assets/fd9bd409-a4e1-4b6d-8f1e-8fb9ed22a922
 | `.\release.ps1` | 构建、校验、测试、备份旧程序和配置，在 `outputs/candidates/` 下生成按版本和校验值区分的 EXE 与 SHA256 文件 |
 | `.\release.ps1 -UseExistingBuild` | 复用刚生成的单文件，检查版本、校验值和构建输入时间，再跑完整测试并准备候选版 |
 
-发布脚本只准备本地文件，保留 `outputs/屏幕遮罩.exe`。版本号由 `src/ScreenCurtain.WinUI.csproj` 的 `Version` 属性统一提供。日常修改无需逐次升版。准备正式发布时按修复、兼容性功能和重大变更分别调整补丁号、次版本号或主版本号。
+发布脚本只准备本地文件，保留 `outputs/屏幕遮罩.exe`。新候选版通过测试与校验后，脚本清理旧候选包，只保留最新一份。脚本会跳过含额外文件、链接或校验不一致的目录。正式版另存为 `archive/releases/ScreenCurtain-v版本号.exe`。
+
+日常开发无需逐次升版。准备发布时，在 `src/ScreenCurtain.WinUI.csproj` 设置 `Version`，同步更新 `src/app.manifest` 的四段数字版本。候选版本可使用 `X.Y.Z-rc.1`。发布前确认项目版本、Git 标签及 Release 附件名称一致。
 
 测试需要可交互的 Windows 桌面。测试配置、截图和报告写入 `build/lab/`，测试窗口不读写日常选区。完整测试套件只编入 Test 构建，正式包保留启动和缓存验证入口。
 
